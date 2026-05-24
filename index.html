@@ -110,10 +110,19 @@ const DIR = { UP: 0, RIGHT: 1, DOWN: 2, LEFT: 3 };
 const DX = [0, 1, 0, -1];
 const DY = [-1, 0, 1, 0];
 const PLAYER_SPAWN = { x: 9, y: 12 };
-const ENEMY_SPAWNS = [[2, 1], [6, 1], [9, 1], [13, 1], [16, 1]];
+const ENEMY_SPAWNS_TOP = [[2, 1], [6, 1], [9, 1], [13, 1], [16, 1]];
+const ENEMY_SPAWNS_SIDES = [[1, 3], [18, 3], [1, 6], [18, 6], [1, 9], [18, 9]];
 
 // Map tiles: 0=empty, 1=brick, 2=steel, 3=water, 4=base
 let map = [];
+
+function getEnemySpawnsForLevel(lvl) {
+  const spawns = [...ENEMY_SPAWNS_TOP];
+  if (lvl >= 3) spawns.push(ENEMY_SPAWNS_SIDES[0], ENEMY_SPAWNS_SIDES[1]);
+  if (lvl >= 4) spawns.push(ENEMY_SPAWNS_SIDES[2], ENEMY_SPAWNS_SIDES[3]);
+  if (lvl >= 5) spawns.push(ENEMY_SPAWNS_SIDES[4], ENEMY_SPAWNS_SIDES[5]);
+  return spawns;
+}
 
 function createMap(lvl) {
   map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
@@ -148,6 +157,22 @@ function createMap(lvl) {
       if (map[wy][wx] === 0) map[wy][wx] = 3;
     }
   }
+
+  // Keep enemy spawn cells clear for this level's spawn set.
+  for (const [ex, ey] of getEnemySpawnsForLevel(lvl)) {
+    if (map[ey]?.[ex] !== 4) map[ey][ex] = 0;
+  }
+
+  // Keep a safe spawn zone for the player across all levels.
+  // Without this, some level patterns can overlap the tank hitbox at spawn.
+  const sx = PLAYER_SPAWN.x;
+  const sy = PLAYER_SPAWN.y;
+  for (let y = sy - 1; y <= sy + 1; y++) {
+    for (let x = sx - 1; x <= sx + 1; x++) {
+      if (x <= 0 || x >= COLS - 1 || y <= 0 || y >= ROWS - 1) continue;
+      if (map[y][x] !== 4) map[y][x] = 0;
+    }
+  }
 }
 
 // Player tank
@@ -157,9 +182,11 @@ let player = { x: PLAYER_SPAWN.x, y: PLAYER_SPAWN.y, dir: DIR.UP, speed: 0.15, r
 const AI = { ROAM: 0, CHASE: 1 };
 
 function spawnEnemy() {
-  for (let attempts = 0; attempts < ENEMY_SPAWNS.length; attempts++) {
+  const activeSpawns = getEnemySpawnsForLevel(level);
+  for (let attempts = 0; attempts < activeSpawns.length; attempts++) {
     if (spawnIndex >= spawnOrder.length) resetSpawnOrder();
     const sp = spawnOrder[spawnIndex++];
+    if (tileAt(sp[0], sp[1]) !== 0) continue;
     let blocked = false;
     for (const e of enemies) {
       if (Math.abs(e.x - sp[0]) < 1 && Math.abs(e.y - sp[1]) < 1) {
@@ -181,7 +208,7 @@ function spawnEnemy() {
 }
 
 function resetSpawnOrder() {
-  spawnOrder = [...ENEMY_SPAWNS].sort(() => Math.random() - 0.5);
+  spawnOrder = getEnemySpawnsForLevel(level).sort(() => Math.random() - 0.5);
   spawnIndex = 0;
 }
 
