@@ -102,11 +102,15 @@ let enemyCount = 0;
 let maxEnemies = 4;
 let enemiesSpawned = 0;
 let baseAlive = true;
+let spawnOrder = [];
+let spawnIndex = 0;
 
 // Directions
 const DIR = { UP: 0, RIGHT: 1, DOWN: 2, LEFT: 3 };
 const DX = [0, 1, 0, -1];
 const DY = [-1, 0, 1, 0];
+const PLAYER_SPAWN = { x: 9, y: 12 };
+const ENEMY_SPAWNS = [[2, 1], [6, 1], [9, 1], [13, 1], [16, 1]];
 
 // Map tiles: 0=empty, 1=brick, 2=steel, 3=water, 4=base
 let map = [];
@@ -147,25 +151,38 @@ function createMap(lvl) {
 }
 
 // Player tank
-let player = { x: 9, y: 13, dir: DIR.UP, speed: 0.15, reload: 0, reloadTime: 30, invincible: 0, moving: false };
+let player = { x: PLAYER_SPAWN.x, y: PLAYER_SPAWN.y, dir: DIR.UP, speed: 0.15, reload: 0, reloadTime: 30, invincible: 0, moving: false };
 
 // Enemy AI states
 const AI = { ROAM: 0, CHASE: 1 };
 
 function spawnEnemy() {
-  const spawns = [[2, 1], [9, 1], [16, 1]];
-  const sp = spawns[Math.floor(Math.random() * spawns.length)];
-  // Check if spawn is clear
-  for (const e of enemies) {
-    if (Math.abs(e.x - sp[0]) < 1 && Math.abs(e.y - sp[1]) < 1) return;
+  for (let attempts = 0; attempts < ENEMY_SPAWNS.length; attempts++) {
+    if (spawnIndex >= spawnOrder.length) resetSpawnOrder();
+    const sp = spawnOrder[spawnIndex++];
+    let blocked = false;
+    for (const e of enemies) {
+      if (Math.abs(e.x - sp[0]) < 1 && Math.abs(e.y - sp[1]) < 1) {
+        blocked = true;
+        break;
+      }
+    }
+    if (blocked) continue;
+    if (Math.abs(player.x - sp[0]) < 1 && Math.abs(player.y - sp[1]) < 1) continue;
+
+    enemies.push({
+      x: sp[0], y: sp[1], dir: DIR.DOWN, speed: 0.03 + level * 0.005,
+      reload: 0, reloadTime: Math.max(40, 80 - level * 10),
+      ai: AI.ROAM, aiTimer: 0, changeDir: 60 + Math.floor(Math.random() * 80)
+    });
+    enemiesSpawned++;
+    return;
   }
-  if (Math.abs(player.x - sp[0]) < 1 && Math.abs(player.y - sp[1]) < 1) return;
-  enemies.push({
-    x: sp[0], y: sp[1], dir: DIR.DOWN, speed: 0.03 + level * 0.005,
-    reload: 0, reloadTime: Math.max(40, 80 - level * 10),
-    ai: AI.ROAM, aiTimer: 0, changeDir: 60 + Math.floor(Math.random() * 80)
-  });
-  enemiesSpawned++;
+}
+
+function resetSpawnOrder() {
+  spawnOrder = [...ENEMY_SPAWNS].sort(() => Math.random() - 0.5);
+  spawnIndex = 0;
 }
 
 function tileAt(px, py) {
@@ -230,6 +247,12 @@ function fireBullet(tank, isPlayer) {
   bullets.push({ x: bx, y: by, dir: tank.dir, speed, isPlayer });
 }
 
+function bulletHitCell(b) {
+  const hx = b.x + DX[b.dir] * 0.35;
+  const hy = b.y + DY[b.dir] * 0.35;
+  return { tx: Math.floor(hx), ty: Math.floor(hy) };
+}
+
 function spawnParticles(x, y) {
   for (let i = 0; i < 12; i++) {
     const angle = Math.random() * Math.PI * 2;
@@ -255,6 +278,8 @@ function resetGame() {
 }
 
 function startLevel() {
+  gameOver = false;
+  gameWin = false;
   enemies = [];
   bullets = [];
   particles = [];
@@ -262,9 +287,10 @@ function startLevel() {
   enemyCount = 0;
   enemiesSpawned = 0;
   maxEnemies = 3 + level;
+  resetSpawnOrder();
   createMap(level);
-  player.x = 9;
-  player.y = 13;
+  player.x = PLAYER_SPAWN.x;
+  player.y = PLAYER_SPAWN.y;
   player.dir = DIR.UP;
   player.reload = 0;
   player.invincible = 60;
@@ -377,11 +403,12 @@ function update() {
       continue;
     }
 
-    const t = tileAt(Math.round(b.x), Math.round(b.y));
+    const { tx, ty } = bulletHitCell(b);
+    const t = tileAt(tx, ty);
     // Hit brick
     if (t === 1) {
       b.dead = true;
-      map[Math.round(b.y)][Math.round(b.x)] = 0;
+      map[ty][tx] = 0;
       spawnParticles(b.x, b.y);
       if (b.isPlayer) score += 5;
     }
@@ -393,7 +420,7 @@ function update() {
     // Hit base
     if (t === 4) {
       b.dead = true;
-      map[Math.round(b.y)][Math.round(b.x)] = 0;
+      map[ty][tx] = 0;
       baseAlive = false;
       spawnParticles(b.x, b.y);
       gameOver = true;
@@ -418,8 +445,8 @@ function update() {
         if (lives <= 0) {
           gameOver = true;
         } else {
-          player.x = 9;
-          player.y = 13;
+          player.x = PLAYER_SPAWN.x;
+          player.y = PLAYER_SPAWN.y;
           player.invincible = 90;
         }
       }
